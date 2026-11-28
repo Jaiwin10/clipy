@@ -8,6 +8,7 @@ export const DEFAULT_MODELS: Partial<Record<ModelPreset, string>> = {
   openai: "gpt-4.1-mini",
   gemini: "gemini-2.5-flash",
   groq: "llama-3.3-70b-versatile",
+  deepseek: "deepseek-flash",
 };
 
 /** Presets that run on the user's machine and need no key. */
@@ -18,6 +19,7 @@ const PRESET_NAMES: Record<ModelPreset, string> = {
   openai: "OpenAI",
   gemini: "Gemini",
   groq: "Groq",
+  deepseek: "DeepSeek",
   ollama: "Ollama",
   lmstudio: "LM Studio",
   custom: "A custom provider",
@@ -63,5 +65,7 @@ export function presetProvider(preset: ModelPreset, apiKey?: string, model?: str
   const provider: ModelProvider = { baseUrl: url, model: chosenModel };
   if (key) provider.apiKey = key;
   if (preset === "openrouter") provider.headers = { "HTTP-Referer": "https://clipy.online", "X-Title": "Clipy" };
+  // DeepSeek reasons by default and counts it against max_tokens; see ModelProvider.disableThinking.
+  if (preset === "deepseek") provider.disableThinking = true;
   return provider;
 }

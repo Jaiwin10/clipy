@@ -2,7 +2,16 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ConfigError, configPath, explainConfig, loadConfig, presetProvider, saveConfig, type ModelPreset } from "../src/index.js";
+import {
+  ConfigError,
+  configPath,
+  explainConfig,
+  loadConfig,
+  MODEL_PRESETS,
+  presetProvider,
+  saveConfig,
+  type ModelPreset,
+} from "../src/index.js";
 
 let dir: string;
 let file: string;
@@ -85,6 +94,7 @@ describe("presets", () => {
     ["openai", "https://api.openai.com/v1", "gpt-4.1-mini"],
     ["gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"],
     ["groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"],
+    ["deepseek", "https://api.deepseek.com", "deepseek-flash"],
   ];
   it.each(cases)("%s has its base URL and default model", (preset, baseUrl, model) => {
     expect(presetProvider(preset, "k")).toMatchObject({ baseUrl, model, apiKey: "k" });
@@ -94,6 +104,27 @@ describe("presets", () => {
   it("sends OpenRouter's attribution headers", () => {
     expect(presetProvider("openrouter", "k").headers).toEqual({ "HTTP-Referer": "https://clipy.online", "X-Title": "Clipy" });
     expect(presetProvider("openai", "k").headers).toBeUndefined();
+  });
+
+  it("turns off DeepSeek's default reasoning, and nobody else's", () => {
+    expect(presetProvider("deepseek", "k").disableThinking).toBe(true);
+    // It follows the preset, not the URL or model, so a proxy or a pinned model keeps it.
+    expect(presetProvider("deepseek", "k", "deepseek-v4-pro", "https://proxy.example/v1").disableThinking).toBe(true);
+    expect(errorOf(() => presetProvider("deepseek")).message).toMatch(/DeepSeek needs an API key/);
+    for (const preset of MODEL_PRESETS.filter((p) => p !== "deepseek")) {
+      expect(presetProvider(preset, "k", "m", "https://api.deepseek.com").disableThinking, preset).toBeUndefined();
+    }
+  });
+
+  it("reads deepseek from CLIPY_MODEL_PROVIDER", () => {
+    const config = loadConfig({ ...env, CLIPY_MODEL_PROVIDER: "deepseek", CLIPY_MODEL_API_KEY: "sk-ds" });
+    expect(config.modelPreset).toBe("deepseek");
+    expect(config.model).toEqual({
+      baseUrl: "https://api.deepseek.com",
+      apiKey: "sk-ds",
+      model: "deepseek-flash",
+      disableThinking: true,
+    });
   });
 
   it("runs Ollama and LM Studio locally with no key, but needs a model", () => {

@@ -60,6 +60,8 @@ pub enum ModelPreset {
     Gemini,
     #[serde(rename = "groq")]
     Groq,
+    #[serde(rename = "deepseek")]
+    DeepSeek,
     #[serde(rename = "ollama")]
     Ollama,
     #[serde(rename = "lmstudio")]
@@ -77,6 +79,7 @@ impl ModelPreset {
             ModelPreset::OpenAi => Preset::OpenAi,
             ModelPreset::Gemini => Preset::Gemini,
             ModelPreset::Groq => Preset::Groq,
+            ModelPreset::DeepSeek => Preset::DeepSeek,
             ModelPreset::Ollama => Preset::Ollama,
             ModelPreset::LmStudio => Preset::LmStudio,
             ModelPreset::Custom => Preset::Custom,
@@ -987,6 +990,7 @@ mod tests {
             (ModelPreset::OpenAi, "openai"),
             (ModelPreset::Gemini, "gemini"),
             (ModelPreset::Groq, "groq"),
+            (ModelPreset::DeepSeek, "deepseek"),
             (ModelPreset::Ollama, "ollama"),
             (ModelPreset::LmStudio, "lmstudio"),
             (ModelPreset::Custom, "custom"),
@@ -1306,6 +1310,35 @@ mod tests {
             MomentProvider::Ready { config, recipient } => {
                 assert_eq!(recipient.host, "127.0.0.1");
                 assert!(config.api_key.is_none());
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_saved_deepseek_key_names_deepseek_and_turns_reasoning_off() {
+        let mut s = windows();
+        s.model = StoredModel {
+            preset: ModelPreset::DeepSeek,
+            model: None,
+            base_url: None,
+        };
+        let keys = KeyFile {
+            model: Some(ModelKey {
+                preset: ModelPreset::DeepSeek,
+                base_url: "https://api.deepseek.com".into(),
+                key: "ds".into(),
+            }),
+            ..KeyFile::default()
+        };
+        match moment_provider(&s, &keys) {
+            MomentProvider::Ready { config, recipient } => {
+                // The disclosure line in the AREC reads "DeepSeek (api.deepseek.com)".
+                assert_eq!(recipient.name, "DeepSeek");
+                assert_eq!(recipient.host, "api.deepseek.com");
+                assert_eq!(config.model, "deepseek-flash");
+                assert_eq!(config.api_key.as_deref(), Some("ds"));
+                assert!(config.disable_thinking);
             }
             other => panic!("{other:?}"),
         }

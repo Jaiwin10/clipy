@@ -64,6 +64,7 @@ async fn sends_the_planner_request() {
     assert_eq!(body["temperature"], 0);
     assert_eq!(body["max_tokens"], 4096);
     assert_eq!(body["response_format"]["type"], "json_object");
+    assert!(body.get("thinking").is_none());
     assert_eq!(body["messages"][0]["role"], "system");
     assert_eq!(body["messages"][0]["content"], SYSTEM_PROMPT);
     let user: Value =
@@ -95,6 +96,31 @@ async fn no_key_means_no_authorization_header_and_preset_headers_are_sent() {
     assert_eq!(seen[1].header("x-title"), Some("Clipy"));
     let body: Value = serde_json::from_str(&seen[1].body).unwrap();
     assert_eq!(body["model"], "google/gemini-3.1-flash-lite");
+}
+
+#[tokio::test]
+async fn deepseek_is_asked_to_answer_without_reasoning() {
+    let server = serve(|_| Reply::completion(GOOD)).await;
+    let deepseek = ProviderConfig::from_preset(
+        Preset::DeepSeek,
+        Some("ds-key"),
+        None,
+        Some(&server.base_url),
+    )
+    .unwrap();
+    let plan = plan_with_provider(&input(), &deepseek).await.unwrap();
+    assert_eq!(plan.planner, Planner::RulesAndModel);
+
+    let seen = &server.requests()[0];
+    assert_eq!(seen.path, "/v1/chat/completions");
+    assert_eq!(seen.header("authorization"), Some("Bearer ds-key"));
+    let body: Value = serde_json::from_str(&seen.body).unwrap();
+    assert_eq!(body["model"], "deepseek-flash");
+    assert_eq!(body["thinking"], serde_json::json!({"type": "disabled"}));
+    // The rest of the request is the one every provider gets.
+    assert_eq!(body["temperature"], 0);
+    assert_eq!(body["max_tokens"], 4096);
+    assert_eq!(body["response_format"]["type"], "json_object");
 }
 
 #[tokio::test]

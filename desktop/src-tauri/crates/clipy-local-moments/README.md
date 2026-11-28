@@ -69,7 +69,7 @@ only when a model answered (an empty transcript skips the model).
 
 ### Provider
 
-`ProviderConfig { base_url, api_key, model, headers, attempt_timeout, retry_delays }`,
+`ProviderConfig { base_url, api_key, model, headers, disable_thinking, attempt_timeout, retry_delays }`,
 or `ProviderConfig::from_preset(preset, key, model, base_url)` with the presets
 of `packages/config/src/presets.ts`:
 
@@ -79,6 +79,7 @@ of `packages/config/src/presets.ts`:
 | OpenAI | `https://api.openai.com/v1` | `gpt-4.1-mini` | required |
 | Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash` | required |
 | Groq | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` | required |
+| DeepSeek | `https://api.deepseek.com` | `deepseek-flash` | required; sends `thinking: {"type":"disabled"}` |
 | Ollama | `http://127.0.0.1:11434/v1` | none, must be given | none |
 | LM Studio | `http://127.0.0.1:1234/v1` | none, must be given | none |
 | Custom | must be given | must be given | optional |
@@ -86,7 +87,9 @@ of `packages/config/src/presets.ts`:
 The request is `POST {base}/chat/completions` with the TypeScript system
 prompt (`SYSTEM_PROMPT`), the user payload `{durationMs, transcript,
 cursorContext}`, `temperature: 0`, `max_tokens: 4096` and
-`response_format: {"type":"json_object"}`. A code-fenced answer is accepted.
+`response_format: {"type":"json_object"}`. DeepSeek also gets
+`thinking: {"type":"disabled"}`: its models reason by default, and the
+reasoning counts against `max_tokens`. A code-fenced answer is accepted.
 Each attempt has 45 s (including reading the answer); there are 3 attempts,
 1 s and then 3 s apart, on network errors, timeouts, 408, 429, 5xx, an empty or
 unparseable completion, and output that fails validation. Other 4xx answers

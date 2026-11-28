@@ -2,7 +2,8 @@
  * The model client the generated planner calls (`chatJSON`, `LLMError`), in
  * place of Clipy's server-side OpenRouter client. It talks to any
  * OpenAI-compatible chat completions endpoint: OpenRouter (default), OpenAI,
- * Google Gemini's OpenAI endpoint, Groq, Ollama, LM Studio, or a custom URL.
+ * Google Gemini's OpenAI endpoint, Groq, DeepSeek, Ollama, LM Studio, or a
+ * custom URL.
  *
  * With no provider configured the planner runs on rules only: `chatJSON`
  * answers "no spoken moments", so gestures, clicks and pointer rests are still
@@ -23,6 +24,13 @@ export interface ModelProvider {
   model: string;
   /** Extra headers, e.g. OpenRouter's HTTP-Referer / X-Title. */
   headers?: Record<string, string>;
+  /**
+   * Send `thinking: {type: "disabled"}`. DeepSeek's models reason before
+   * answering unless told not to, and the reasoning counts against
+   * `max_tokens`: on a long transcript it can use up the budget and leave an
+   * empty answer. Spoken cues are a short extraction that does not need it.
+   */
+  disableThinking?: boolean;
 }
 
 /** Ready-made base URLs for the providers the CLI and app offer. */
@@ -31,6 +39,8 @@ export const PROVIDER_BASE_URLS = {
   openai: "https://api.openai.com/v1",
   gemini: "https://generativelanguage.googleapis.com/v1beta/openai",
   groq: "https://api.groq.com/openai/v1",
+  // DeepSeek documents its OpenAI-format endpoint without a /v1 segment.
+  deepseek: "https://api.deepseek.com",
   ollama: "http://127.0.0.1:11434/v1",
   lmstudio: "http://127.0.0.1:1234/v1",
 } as const;
@@ -128,6 +138,7 @@ export async function chatJSON<T = unknown>(opts: ChatOptions): Promise<{ parsed
       temperature: opts.temperature,
       max_tokens: opts.maxTokens,
       response_format: { type: "json_object" },
+      ...(provider.disableThinking ? { thinking: { type: "disabled" } } : {}),
     }),
   });
   if (!res.ok) {

@@ -129,6 +129,34 @@ describe("chatJSON", () => {
     expect(receivedHeaders["x-title"]).toBe("Clipy Moments Test");
   });
 
+  it("asks for no reasoning only when the provider says so", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const server = await createMockServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk: Buffer) => (raw += chunk.toString("utf8")));
+      req.on("end", () => {
+        bodies.push(JSON.parse(raw) as Record<string, unknown>);
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }));
+      });
+    });
+
+    const opts: ChatOptions = { ...defaultOpts, temperature: 0, maxTokens: 4096 };
+    await withModelProvider({ baseUrl: server.baseUrl, model: "plain" }, () => chatJSON(opts));
+    await withModelProvider({ baseUrl: server.baseUrl, model: "deepseek-flash", disableThinking: true }, () =>
+      chatJSON(opts),
+    );
+
+    expect(bodies[0]).not.toHaveProperty("thinking");
+    expect(bodies[1]).toMatchObject({
+      model: "deepseek-flash",
+      temperature: 0,
+      max_tokens: 4096,
+      response_format: { type: "json_object" },
+      thinking: { type: "disabled" },
+    });
+  });
+
   it("parses a reply in a ```json code fence", async () => {
     const server = await createMockServer((_req, res) => {
       res.setHeader("Content-Type", "application/json");

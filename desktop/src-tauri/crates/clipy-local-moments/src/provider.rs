@@ -49,17 +49,19 @@ pub enum Preset {
     OpenAi,
     Gemini,
     Groq,
+    DeepSeek,
     Ollama,
     LmStudio,
     Custom,
 }
 
 impl Preset {
-    pub const ALL: [Preset; 7] = [
+    pub const ALL: [Preset; 8] = [
         Preset::OpenRouter,
         Preset::OpenAi,
         Preset::Gemini,
         Preset::Groq,
+        Preset::DeepSeek,
         Preset::Ollama,
         Preset::LmStudio,
         Preset::Custom,
@@ -72,6 +74,7 @@ impl Preset {
             Preset::OpenAi => "openai",
             Preset::Gemini => "gemini",
             Preset::Groq => "groq",
+            Preset::DeepSeek => "deepseek",
             Preset::Ollama => "ollama",
             Preset::LmStudio => "lmstudio",
             Preset::Custom => "custom",
@@ -98,6 +101,7 @@ impl Preset {
             Preset::OpenAi => "OpenAI",
             Preset::Gemini => "Gemini",
             Preset::Groq => "Groq",
+            Preset::DeepSeek => "DeepSeek",
             Preset::Ollama => "Ollama",
             Preset::LmStudio => "LM Studio",
             Preset::Custom => "A custom provider",
@@ -111,6 +115,8 @@ impl Preset {
             Preset::OpenAi => Some("https://api.openai.com/v1"),
             Preset::Gemini => Some("https://generativelanguage.googleapis.com/v1beta/openai"),
             Preset::Groq => Some("https://api.groq.com/openai/v1"),
+            // DeepSeek documents its OpenAI-format endpoint without a /v1 segment.
+            Preset::DeepSeek => Some("https://api.deepseek.com"),
             Preset::Ollama => Some("http://127.0.0.1:11434/v1"),
             Preset::LmStudio => Some("http://127.0.0.1:1234/v1"),
             Preset::Custom => None,
@@ -124,6 +130,7 @@ impl Preset {
             Preset::OpenAi => Some("gpt-4.1-mini"),
             Preset::Gemini => Some("gemini-2.5-flash"),
             Preset::Groq => Some("llama-3.3-70b-versatile"),
+            Preset::DeepSeek => Some("deepseek-flash"),
             _ => None,
         }
     }
@@ -149,6 +156,11 @@ pub struct ProviderConfig {
     /// Extra headers, e.g. OpenRouter's `HTTP-Referer` and `X-Title`. They
     /// are added last and replace a default of the same name.
     pub headers: Vec<(String, String)>,
+    /// Send `thinking: {"type": "disabled"}`. DeepSeek's models reason before
+    /// answering unless told not to, and the reasoning counts against
+    /// `max_tokens`: on a long transcript it can use up the budget and leave
+    /// an empty answer. Spoken cues are a short extraction that does not need it.
+    pub disable_thinking: bool,
     /// Time allowed for one attempt, including reading the answer.
     pub attempt_timeout: Duration,
     /// Waits before the second and third attempts.
@@ -169,6 +181,7 @@ impl fmt::Debug for ProviderConfig {
                     .map(|(k, _)| k.as_str())
                     .collect::<Vec<_>>(),
             )
+            .field("disable_thinking", &self.disable_thinking)
             .field("attempt_timeout", &self.attempt_timeout)
             .field("retry_delays", &self.retry_delays)
             .finish()
@@ -183,6 +196,7 @@ impl ProviderConfig {
             api_key: None,
             model: model.into(),
             headers: Vec::new(),
+            disable_thinking: false,
             attempt_timeout: ATTEMPT_TIMEOUT,
             retry_delays: RETRY_DELAYS.to_vec(),
         }
@@ -236,6 +250,8 @@ impl ProviderConfig {
                 ("X-Title".into(), "Clipy".into()),
             ];
         }
+        // It follows the preset, not the URL or model, so a proxy or a pinned model keeps it.
+        config.disable_thinking = preset == Preset::DeepSeek;
         Ok(config)
     }
 
@@ -365,14 +381,14 @@ fn user_content(input: &Input, cursor_context: &Json) -> String {
         .to_json_string()
 }
 
-fn request_body(model: &str, content: &str) -> String {
+fn request_body(config: &ProviderConfig, content: &str) -> String {
     let message = |role: &str, text: &str| {
         Json::obj()
             .with("role", Json::Str(role.into()))
             .with("content", Json::Str(text.into()))
     };
     Json::obj()
-        .with("model", Json::Str(model.into()))
+        .with("model", Json::Str(config.model.clone()))
         .with(
             "messages",
             Json::Arr(vec![
@@ -385,6 +401,12 @@ fn request_body(model: &str, content: &str) -> String {
         .with(
             "response_format",
             Json::obj().with("type", Json::Str("json_object".into())),
+        )
+        .with_opt(
+            "thinking",
+            config
+                .disable_thinking
+                .then(|| Json::obj().with("type", Json::Str("disabled".into()))),
         )
         .to_json_string()
 }
@@ -423,7 +445,7 @@ async fn spoken_cues(
     }
     let url = format!("{}/chat/completions", config.base_url.trim_end_matches('/'));
     let headers = headers(config)?;
-    let body = request_body(&config.model, content);
+    let body = request_body(config, content);
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -817,6 +839,29 @@ mod tests {
                 .model,
             "gpt-4.1-mini"
         );
+        let deepseek =
+            ProviderConfig::from_preset(Preset::DeepSeek, Some("k"), None, None).unwrap();
+        assert_eq!(deepseek.base_url, "https://api.deepseek.com");
+        assert_eq!(deepseek.model, "deepseek-flash");
+        assert!(deepseek.disable_thinking && deepseek.headers.is_empty());
+        assert!(
+            ProviderConfig::from_preset(Preset::DeepSeek, None, None, None)
+                .unwrap_err()
+                .0
+                .contains("DeepSeek needs an API key")
+        );
+        assert!(Preset::ALL
+            .into_iter()
+            .filter(|p| *p != Preset::DeepSeek)
+            .filter_map(|p| ProviderConfig::from_preset(
+                p,
+                Some("k"),
+                Some("m"),
+                Some("https://x.test/v1")
+            )
+            .ok())
+            .all(|c| !c.disable_thinking));
+        assert_eq!(Preset::from_id("deepseek").unwrap(), Preset::DeepSeek);
         assert_eq!(Preset::from_id("lmstudio").unwrap(), Preset::LmStudio);
         assert!(Preset::from_id("nope").is_err());
     }
