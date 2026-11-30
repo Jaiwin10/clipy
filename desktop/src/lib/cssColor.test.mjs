@@ -1,8 +1,12 @@
 // node --test src/lib/cssColor.test.mjs
-// Node 22.18 or newer loads the TypeScript module directly; CI runs Node 24.
+// Node loads the TypeScript module directly from 22.18 on (CI runs 24); on an
+// older Node these tests are skipped and say why.
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { canPaintColor, isCssColor } from "./cssColor.ts";
+
+const loadsTypeScript = Boolean(process.features.typescript);
+const skip = loadsTypeScript ? false : "needs Node 22.18 or newer to load cssColor.ts";
+const { canPaintColor, isCssColor } = loadsTypeScript ? await import("./cssColor.ts") : {};
 
 const accepts = (list) => {
   for (const text of list) assert.equal(isCssColor(text), true, text);
@@ -11,13 +15,13 @@ const rejects = (list) => {
   for (const text of list) assert.equal(isCssColor(text), false, text);
 };
 
-describe("isCssColor", () => {
+describe("isCssColor", { skip }, () => {
   it("reads hex, as before", () => {
     accepts(["#fff", "#FFFA", "#ff8800", "#ff880080", "  #0a0b0c\n"]);
     rejects(["#ff", "#12345", "#ff88000", "#ggg", "#", "ff8800"]);
   });
 
-  it("reads the comma forms, as before", () => {
+  it("reads the comma forms", () => {
     accepts([
       "rgb(255, 0, 0)",
       "rgba(255,0,0,0.5)",
@@ -48,6 +52,10 @@ describe("isCssColor", () => {
       "RGB(255 0 0)",
       "Color(Display-P3 1 0 0)",
       "rgb( 1e2 0 0 )",
+      "rgb(+.5 -0 1e+2)",
+      "hsl(1e2 1e2% 50%)",
+      "rgb(1\t2\n3)",
+      "color(display-p3-linear 1 0 0)",
     ]);
   });
 
@@ -74,6 +82,9 @@ describe("isCssColor", () => {
       "hsl(120 50deg 50%)",
       "rgb(1. 2 3)",
       "rgb(1 2 3px)",
+      "rgb()",
+      "hsl(50% 50% 50%)",
+      "rgb(1\u00a02 3)",
       "color(rec2100 1 0 0)",
       "color(1 0 0)",
       "color(srgb 1 0)",
@@ -94,7 +105,7 @@ describe("isCssColor", () => {
   });
 });
 
-describe("canPaintColor", () => {
+describe("canPaintColor", { skip }, () => {
   const original = Object.getOwnPropertyDescriptor(globalThis, "CSS");
   afterEach(() => {
     if (original) Object.defineProperty(globalThis, "CSS", original);

@@ -5,9 +5,10 @@
  *
  * It reads the forms people copy out of design tools, devtools and
  * stylesheets, `hsl(120deg 50% 50%)` and Tailwind's `oklch(0.637 0.237 25.331)`
- * among them. Named colours stay out ("red" is a word first), and so do
- * values that need a stylesheet to mean anything: `var()`, `calc()`,
- * relative colours (`rgb(from …)`) and `color-mix()`.
+ * among them. Named colours stay out ("red" is a word first). So, to keep
+ * this small, do the forms that work a colour out of other values: `var()`,
+ * `calc()`, relative colours (`rgb(from …)`) and `color-mix()`. It also wants
+ * whitespace between channels, which CSS does not insist on (`rgb(10%20%30%)`).
  *
  * Plain TypeScript with no imports, so `node --test` can load it as it is.
  */
@@ -48,6 +49,7 @@ const SPACES: ReadonlySet<string> = new Set([
   "srgb",
   "srgb-linear",
   "display-p3",
+  "display-p3-linear",
   "a98-rgb",
   "prophoto-rgb",
   "rec2020",
@@ -56,6 +58,8 @@ const SPACES: ReadonlySet<string> = new Set([
   "xyz-d65",
 ]);
 
+/** Whitespace that is not CSS whitespace (space, tab, LF, CR, FF), such as a no-break space. */
+const OTHER_SPACE = /[^\S \t\n\r\f]/;
 const HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 /** One function call with nothing nested in it and nothing after it. */
 const CALL = /^([a-z][a-z0-9-]*)\(([^()]*)\)$/i;
@@ -96,6 +100,7 @@ export function isCssColor(text: string): boolean {
   if (!call) return false;
   const name = call[1].toLowerCase();
   const body = call[2];
+  if (OTHER_SPACE.test(body)) return false;
   if (name === "color") {
     const space = /^\s*([a-z0-9-]+)\s+(.*)$/is.exec(body);
     return !!space && SPACES.has(space[1].toLowerCase()) && spaceForm([AMOUNT, AMOUNT, AMOUNT], space[2]);
@@ -112,6 +117,5 @@ export function isCssColor(text: string): boolean {
  * above. Where there is no engine to ask (Node, tests), yes.
  */
 export function canPaintColor(text: string): boolean {
-  const css = (globalThis as { CSS?: { supports?: (property: string, value: string) => boolean } }).CSS;
-  return typeof css?.supports !== "function" || css.supports("color", text.trim());
+  return typeof CSS === "undefined" || CSS.supports("color", text.trim());
 }
