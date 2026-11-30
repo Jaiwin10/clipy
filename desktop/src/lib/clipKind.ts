@@ -1,4 +1,5 @@
 import type { ClipEntryDto } from "./bridge";
+import { canPaintColor, isCssColor } from "./cssColor";
 import { englishT, type DesktopT } from "./messages";
 
 /**
@@ -13,8 +14,6 @@ export function clipKindLabel(kind: ClipKind, t: DesktopT = englishT): string {
   return t(`clipboard.kinds.${kind}`);
 }
 
-const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const CSS_COLOR = /^(?:rgba?|hsla?)\(\s*[\d.%\s,/]+\)$/i;
 const LINK = /^https?:\/\/[^\s]+$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 // A shell command, or text with the punctuation code is made of. Prose has
@@ -26,12 +25,12 @@ export function clipKind(entry: Pick<ClipEntryDto, "text" | "image">): ClipKind 
   if (entry.image) return "image";
   const text = entry.text.trim();
   if (!text) return "text";
+  // A colour the swatch could not paint reads as the text it is.
+  if (isCssColor(text) && canPaintColor(text)) return "color";
   if (!/\s/.test(text)) {
-    if (HEX_COLOR.test(text)) return "color";
     if (LINK.test(text)) return "link";
     if (EMAIL.test(text)) return "email";
   }
-  if (CSS_COLOR.test(text)) return "color";
   if (SHELL.test(text) || CODE_MARKS.test(text)) return "code";
   return "text";
 }
